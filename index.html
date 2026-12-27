@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090909"><title>Safe Analysis</title>
+<style>
+:root{--bg:#090909;--panel:#151515;--line:#303030;--gold:#d6ad55;--muted:#a6a6a6;--green:#36c878}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f5f5;font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:24px 18px 18px;border-bottom:1px solid var(--line);background:#101010;position:sticky;top:0;z-index:2}
+.brand{font-size:25px;font-weight:850;letter-spacing:.5px}.brand span{color:var(--gold)}.sub{color:var(--muted);font-size:12px;margin-top:3px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:18px}
+nav button,.action,.primary{border:1px solid #514329;background:#191919;color:#eee;border-radius:10px;padding:12px 8px;font-weight:700}
+nav button.active,.primary{background:var(--gold);color:#17120a;border-color:var(--gold)}
+main{max-width:760px;margin:auto;padding:20px 15px 50px}.notice{border:1px solid #4c3d20;background:#1b170f;color:#e8d39e;padding:12px;border-radius:10px;font-size:13px;line-height:1.5;margin-bottom:16px}
+h1{font-size:23px;margin:8px 0 6px}p.help{color:var(--muted);font-size:14px;margin:0 0 18px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+label{display:block;color:#ddd;font-size:13px;margin-bottom:8px;font-weight:650}
+input,textarea{width:100%;padding:14px;background:#090909;color:white;border:1px solid #454545;border-radius:9px;font:inherit;outline:none}
+textarea{min-height:105px;resize:vertical}.primary{width:100%;margin-top:12px;padding:14px;font-size:15px}
+.secondary{background:#242424;border:1px solid #444;color:#eee;border-radius:9px;padding:10px 13px;font-weight:650}
+.status{font-size:13px;color:var(--muted);line-height:1.5;margin-top:12px}
+.statgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.stat{background:#101010;border:1px solid var(--line);border-radius:10px;padding:12px}.stat b{display:block;color:var(--gold);font-size:20px}.stat small{color:var(--muted)}
+.pick{border-top:1px solid var(--line);padding:13px 0}.pick:first-child{border-top:0}.pick strong{display:block;font-size:16px}.pick small{display:block;color:var(--muted);margin:5px 0 10px}.pickrow{display:flex;justify-content:space-between;align-items:center;gap:8px}.tag{font-size:11px;color:#111;background:var(--gold);padding:4px 7px;border-radius:20px}
+.hidden{display:none}.empty{color:var(--muted);text-align:center;padding:24px 8px}.foot{text-align:center;color:#777;font-size:12px;margin-top:30px}
+</style></head>
+<body>
+<header><div class="brand">SAFE <span>ANALYSIS</span></div><div class="sub">SPORTYBET • FOOTBALL & BASKETBALL</div>
+<nav><button class="active" data-tab="analyse">Analyse Bet</button><button data-tab="merge">Merge Bet</button><button data-tab="chart">Chart</button></nav></header>
+<main>
+<div class="notice">Analysis estimates are not guarantees. SportyBet code retrieval and live statistics are not connected yet; this first version is the website interface.</div>
+<section id="analyse">
+<h1>Analyse a bet</h1><p class="help">Paste one SportyBet booking code. No manual match entry.</p>
+<div class="panel"><label for="singleCode">SPORTYBET BOOKING CODE</label><input id="singleCode" placeholder="e.g. Y0W2Q2" autocapitalize="characters"><button class="primary" id="analyseBtn">Analyse Bet</button><div class="status" id="analyseStatus">Waiting for a booking code.</div></div>
+<div id="singleResult" class="panel hidden"></div></section>
+<section id="merge" class="hidden"><h1>Merge bets</h1><p class="help">Paste multiple booking codes, one per line. More than 50 selections can be merged; code generation is limited to 50 selections.</p>
+<div class="panel"><label for="codes">SPORTYBET BOOKING CODES</label><textarea id="codes" placeholder="Enter booking codes, one per line"></textarea><button class="primary" id="mergeBtn">Merge Bet</button><div class="status" id="mergeStatus">Your combined selections will appear here after connection is configured.</div></div><div id="mergeResult" class="panel hidden"></div></section>
+<section id="chart" class="hidden"><h1>My Chart</h1><p class="help">Selections you add from analysis will be saved on this device.</p><div class="panel"><div class="statgrid"><div class="stat"><b id="chartCount">0</b><small>Saved selections</small></div><div class="stat"><b>On</b><small>Device saving</small></div></div><div id="chartList" class="empty">No selections added yet.</div><button class="secondary" id="clearChart">Clear Chart</button></div></section>
+<div class="foot">SAFE ANALYSIS • Estimates only, bet responsibly.</div>
+</main>
+<script>
+const tabs=[...document.querySelectorAll('nav button')];
+tabs.forEach(b=>b.addEventListener('click',()=>{tabs.forEach(x=>x.classList.toggle('active',x===b));['analyse','merge','chart'].forEach(id=>document.getElementById(id).classList.toggle('hidden',id!==b.dataset.tab));if(b.dataset.tab==='chart')renderChart()}));
+const getChart=()=>{try{return JSON.parse(localStorage.getItem('safeAnalysisChart')||'[]')}catch{return[]}};
+const saveChart=x=>localStorage.setItem('safeAnalysisChart',JSON.stringify(x));
+function renderChart(){const a=getChart();document.getElementById('chartCount').textContent=a.length;const box=document.getElementById('chartList');box.innerHTML='';if(!a.length){box.className='empty';box.textContent='No selections added yet.';return}box.className='';a.forEach((v,i)=>{const d=document.createElement('div');d.className='pick';d.innerHTML='<div class="pickrow"><strong></strong><button class="secondary">Remove</button></div><small></small>';d.querySelector('strong').textContent=v.title;d.querySelector('small').textContent=v.detail;d.querySelector('button').onclick=()=>{const n=getChart();n.splice(i,1);saveChart(n);renderChart()};box.appendChild(d)})}
+document.getElementById('analyseBtn').onclick=()=>{const c=document.getElementById('singleCode').value.trim().toUpperCase();const s=document.getElementById('analyseStatus');if(!c){s.textContent='Enter a SportyBet booking code first.';return}s.textContent='Code received: '+c+'. Automatic SportyBet retrieval is not connected yet. The backend must be added before selections can be fetched.'};
+document.getElementById('mergeBtn').onclick=()=>{const codes=document.getElementById('codes').value.split(/\s+/).map(x=>x.trim()).filter(Boolean);document.getElementById('mergeStatus').textContent=codes.length?codes.length+' booking code(s) received. Automatic retrieval and merging will work after the SportyBet backend is connected.':'Enter one or more booking codes.'};
+document.getElementById('clearChart').onclick=()=>{if(confirm('Remove all saved chart selections from this device?')){saveChart([]);renderChart()}};
+renderChart();
+</script></body></html>
