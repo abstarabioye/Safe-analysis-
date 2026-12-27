@@ -1,1 +1,141 @@
-
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Safe Analysis</title>
+<style>
+:root{--bg:#090909;--panel:#151515;--gold:#d8ad48;--muted:#aaa;--line:#302817;--green:#58c58a;--red:#e47c7c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f5f1e7;font:15px/1.5 Arial,sans-serif}
+header{padding:22px 18px 12px;text-align:center;border-bottom:1px solid var(--line)}
+h1{margin:0;color:var(--gold);letter-spacing:2px;font-size:25px}header p{margin:4px 0 0;color:var(--muted);font-size:12px}
+nav{display:flex;gap:8px;padding:14px;max-width:760px;margin:auto}
+nav button,.btn{border:1px solid var(--gold);background:transparent;color:var(--gold);padding:11px 12px;border-radius:8px;font-weight:700;flex:1}
+nav button.active,.btn.primary{background:var(--gold);color:#111}
+main{max-width:760px;margin:auto;padding:4px 14px 40px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:8px 0 14px}
+h2{font-size:18px;color:var(--gold);margin:0 0 12px}
+p.help{color:var(--muted);font-size:13px;margin:0 0 12px}
+textarea,input{width:100%;background:#090909;color:white;border:1px solid #514326;border-radius:8px;padding:13px;font:15px Arial;margin:5px 0 10px}
+textarea{min-height:110px;resize:vertical}
+.btn{width:100%;margin:6px 0;cursor:pointer}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.status{font-size:13px;color:var(--muted);padding:8px 0;overflow-wrap:anywhere}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.stat{background:#0d0d0d;border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center}
+.stat strong{display:block;color:var(--gold);font-size:21px}.stat span{font-size:11px;color:var(--muted)}
+.pick{background:#0d0d0d;border:1px solid #393020;border-radius:9px;padding:12px;margin:9px 0}
+.pick strong{display:block;color:#f5dfaa}.pick small{display:block;color:var(--muted);margin:4px 0 9px;overflow-wrap:anywhere}
+.pick button{background:transparent;border:1px solid var(--gold);color:var(--gold);border-radius:6px;padding:7px 10px;margin:3px 5px 0 0}
+.hidden{display:none!important}.tag{font-size:11px;color:var(--muted)}
+footer{text-align:center;color:#777;font-size:11px;padding:12px}
+</style>
+</head>
+<body>
+<header><h1>SAFE ANALYSIS</h1><p>SPORTYBET BOOKING CODE REVIEW</p></header>
+<nav>
+<button class="active" data-tab="analyse">Analyse Bet</button>
+<button data-tab="merge">Merge Bet</button>
+<button data-tab="chart">Chart</button>
+</nav>
+<main>
+<section id="analyse">
+<div class="panel">
+<h2>Analyse a booking code</h2>
+<p class="help">Paste a SportyBet booking code. Availability checking starts automatically.</p>
+<input id="singleCode" placeholder="Paste SportyBet code" autocomplete="off">
+<div class="stats"><div class="stat"><strong id="totalCount">—</strong><span>Total</span></div><div class="stat"><strong id="availableCount">—</strong><span>Available</span></div><div class="stat"><strong id="unavailableCount">—</strong><span>Unavailable</span></div></div>
+<div id="analyseStatus" class="status">Waiting for a booking code.</div>
+<button class="btn primary" id="analyseBtn" disabled>Analyse available selections</button>
+<div id="singleResults"></div>
+</div>
+</section>
+<section id="merge" class="hidden">
+<div class="panel">
+<h2>Merge booking codes</h2>
+<p class="help">Paste multiple booking codes, one per line. Each code is checked separately.</p>
+<textarea id="codes" placeholder="Paste booking codes, one per line"></textarea>
+<button class="btn primary" id="mergeBtn">Retrieve and merge selections</button>
+<div id="mergeStatus" class="status"></div>
+<div id="mergeResults"></div>
+<button class="btn" id="generateBtn" disabled>Generate betting code (not connected)</button>
+</div>
+</section>
+<section id="chart" class="hidden">
+<div class="panel"><h2>My Chart</h2><p class="help">Only selections you add individually appear here.</p><div id="chartCount" class="status">0 selections</div><div id="chartList"></div><button class="btn" id="clearChart">Clear chart</button></div>
+</section>
+<footer>Probability estimates are not guarantees. Live statistics and verified match analysis are not connected yet.</footer>
+</main>
+<script>
+const tabs=[...document.querySelectorAll('nav button')];
+tabs.forEach(b=>b.addEventListener('click',()=>{tabs.forEach(x=>x.classList.toggle('active',x===b));['analyse','merge','chart'].forEach(id=>document.getElementById(id).classList.toggle('hidden',id!==b.dataset.tab));if(b.dataset.tab==='chart')renderChart()}));
+const $=id=>document.getElementById(id);
+const getChart=()=>{try{return JSON.parse(localStorage.getItem('safeAnalysisChart')||'[]')}catch{return[]}};
+const saveChart=x=>localStorage.setItem('safeAnalysisChart',JSON.stringify(x));
+let currentSelections=[];
+let checkTimer=null;
+function getTitle(s){
+ return s?.eventName||s?.matchName||s?.match?.name||s?.event?.name||s?.marketName||s?.name||s?.desc||s?.outcomeName||'SportyBet selection';
+}
+function getDetail(s){
+ const bits=[s?.marketName,s?.market?.name,s?.specifier,s?.selectionName,s?.outcomeName,s?.odds!=null?'Odds: '+s.odds:null,s?.odd!=null?'Odds: '+s.odd:null].filter(Boolean);
+ return bits.join(' · ')||JSON.stringify(s).slice(0,240);
+}
+function renderPicks(list,box){
+ box.innerHTML='';
+ if(!list.length){box.textContent='No selections returned.';return}
+ list.forEach((s,i)=>{
+  const d=document.createElement('div');d.className='pick';
+  const title=document.createElement('strong');title.textContent=getTitle(s);
+  const small=document.createElement('small');small.textContent=getDetail(s);
+  const note=document.createElement('div');note.className='tag';note.textContent='Match statistics not yet connected; no probability estimate is being invented.';
+  const add=document.createElement('button');add.textContent='Add to Chart';
+  add.onclick=()=>{const a=getChart();a.push({title:getTitle(s),detail:getDetail(s)});saveChart(a);add.textContent='Added';add.disabled=true;renderChart()};
+  d.append(title,small,note,add);box.appendChild(d);
+ });
+}
+async function retrieve(code){
+ const r=await fetch('/api/sportybet/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
+ let j={};try{j=await r.json()}catch{}
+ if(!r.ok)throw new Error(j.error||'Could not retrieve this code.');
+ return j;
+}
+async function checkSingle(){
+ const code=$('singleCode').value.trim().replace(/\s+/g,'').toUpperCase();
+ currentSelections=[];$('analyseBtn').disabled=true;$('singleResults').innerHTML='';
+ $('totalCount').textContent=$('availableCount').textContent=$('unavailableCount').textContent='—';
+ if(!code){$('analyseStatus').textContent='Waiting for a booking code.';return}
+ $('analyseStatus').textContent='Checking booking code with SportyBet…';
+ try{
+  const data=await retrieve(code);currentSelections=Array.isArray(data.selections)?data.selections:[];
+  $('totalCount').textContent=data.total??currentSelections.length;
+  $('availableCount').textContent=data.available??currentSelections.length;
+  $('unavailableCount').textContent=data.unavailable??0;
+  $('analyseStatus').textContent='Availability check completed.';
+  $('analyseBtn').disabled=currentSelections.length===0;
+ }catch(e){$('analyseStatus').textContent=e.message}
+}
+$('singleCode').addEventListener('input',()=>{clearTimeout(checkTimer);checkTimer=setTimeout(checkSingle,350)});
+$('analyseBtn').onclick=()=>renderPicks(currentSelections,$('singleResults'));
+$('mergeBtn').onclick=async()=>{
+ const codes=$('codes').value.split(/\s+/).map(x=>x.trim()).filter(Boolean);
+ const box=$('mergeResults');box.innerHTML='';$('generateBtn').disabled=true;
+ if(!codes.length){$('mergeStatus').textContent='Enter one or more booking codes.';return}
+ $('mergeStatus').textContent='Checking '+codes.length+' code(s)…';
+ let merged=[],failed=[];
+ for(const code of codes){try{const d=await retrieve(code);merged=merged.concat(Array.isArray(d.selections)?d.selections:[])}catch(e){failed.push(code+': '+e.message)}}
+ $('mergeStatus').textContent=merged.length+' available selection(s) retrieved from '+codes.length+' code(s). '+(failed.length?'Some codes failed: '+failed.join(' | '):'');
+ renderPicks(merged,box);
+ $('generateBtn').textContent='Generate betting code (not connected)';
+};
+function renderChart(){
+ const a=getChart();$('chartCount').textContent=a.length+' selection(s)';
+ const box=$('chartList');box.innerHTML='';
+ if(!a.length){box.textContent='No selections added yet.';return}
+ a.forEach((v,i)=>{const d=document.createElement('div');d.className='pick';const t=document.createElement('strong');t.textContent=v.title;const sm=document.createElement('small');sm.textContent=v.detail;const rm=document.createElement('button');rm.textContent='Remove';rm.onclick=()=>{const n=getChart();n.splice(i,1);saveChart(n);renderChart()};d.append(t,sm,rm);box.appendChild(d)});
+}
+$('clearChart').onclick=()=>{if(confirm('Remove all saved chart selections from this device?')){saveChart([]);renderChart()}};
+renderChart();
+</script>
+</body>
+</html>
