@@ -45,11 +45,12 @@ export default async function handler(req, res) {
     const unavailable = data.unavailableOutcomes || [];
 
     return res.status(200).json({
-      total: available.length + unavailable.length,
-      available: available.length,
-      unavailable: unavailable.length,
-      selections: available
-    });
+  total: available.length + unavailable.length,
+  available: available.length,
+  unavailable: unavailable.length,
+  selections: available,
+  debugFirstSelection: available[0] || null
+});
 
   } catch (error) {
     return res.status(500).json({
