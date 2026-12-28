@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Safe Analysis - Stats Test</title>
+</head>
+<body style="background:#111;color:white;font-family:Arial;padding:20px">
+  <h2>SportScore Connection Test</h2>
+
+  <input id="home" placeholder="Home team"
+    value="Miami Heat"
+    style="padding:12px;width:90%;margin:8px 0">
+
+  <input id="away" placeholder="Away team"
+    value="Charlotte Hornets"
+    style="padding:12px;width:90%;margin:8px 0">
+
+  <select id="sport" style="padding:12px;width:96%">
+    <option value="basketball">Basketball</option>
+    <option value="football">Football</option>
+  </select>
+
+  <button onclick="test()" style="padding:14px;margin-top:12px">
+    Test Statistics
+  </button>
+
+  <pre id="result" style="white-space:pre-wrap"></pre>
+
+  <script>
+    async function test() {
+      const result = document.getElementById("result");
+      result.textContent = "Testing connection...";
+
+      try {
+        const response = await fetch("/api/sportscore/stats", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            home: document.getElementById("home").value,
+            away: document.getElementById("away").value,
+            sport: document.getElementById("sport").value
+          })
+        });
+
+        const data = await response.json();
+        result.textContent = JSON.stringify(data, null, 2);
+      } catch (error) {
+        result.textContent = "Connection failed: " + error.message;
+      }
+    }
+  </script>
+</body>
+</html>
