@@ -1,41 +1,41 @@
 <!DOCTYPE html>
 <html>
 <body style="background:#111;color:white;font-family:Arial;padding:20px">
-<h2>Safe Analysis Backend Test</h2>
-<button onclick="test()" style="padding:15px">Test Backend</button>
+<h2>Premier League Filter Test</h2>
+<button onclick="test()" style="padding:15px">Test Premier League</button>
 <pre id="result" style="white-space:pre-wrap"></pre>
 
 <script>
 async function test() {
- const r = document.getElementById("result");
- r.textContent = "Testing...";
+  const r = document.getElementById("result");
+  r.textContent = "Testing...";
 
- try {
-  const response = await fetch("/api/sportscore/stats", {
-   method: "POST",
-   headers: {"Content-Type":"application/json"},
-   body: JSON.stringify({
-    home: "Arsenal",
-    away: "Chelsea",
-    sport: "football"
-   })
-  });
+  try {
+    const response = await fetch("/api/sportscore/stats", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        home: "Arsenal",
+        away: "Chelsea",
+        sport: "football",
+        competition: "english-premier-league"
+      })
+    });
 
-  const d = await response.json();
+    const d = await response.json();
 
-  r.textContent = JSON.stringify({
-   success: d.success,
-   homeTeam: d.homeTeam,
-   awayTeam: d.awayTeam,
-   competitions: d.competitions,
-   availableFinishedMatches: d.availableFinishedMatches,
-   message: d.message,
-   error: d.error
-  }, null, 2);
+    r.textContent = JSON.stringify({
+      success: d.success,
+      selectedCompetition: d.selectedCompetition,
+      sampleSizes: d.sampleSizes,
+      readyForMarketCalculation: d.readyForMarketCalculation,
+      message: d.message,
+      error: d.error
+    }, null, 2);
 
- } catch(e) {
-  r.textContent = "Error: " + e.message;
- }
+  } catch(e) {
+    r.textContent = "Error: " + e.message;
+  }
 }
 </script>
 </body>
