@@ -23,9 +23,7 @@ export default async function handler(req, res) {
     }
 
     if (!["football", "basketball"].includes(sport)) {
-      return res.status(400).json({
-        error: "Invalid sport"
-      });
+      return res.status(400).json({ error: "Invalid sport" });
     }
 
     if (!competition || !market || !selection) {
@@ -39,7 +37,7 @@ export default async function handler(req, res) {
     async function getJSON(url) {
       const response = await fetch(url, {
         headers: {
-          "Accept": "application/json",
+          Accept: "application/json",
           "User-Agent": "SafeAnalysis/1.0"
         }
       });
@@ -129,11 +127,13 @@ export default async function handler(req, res) {
     }
 
     function sameCompetition(m) {
-      const requested = String(competition).toLowerCase();
+      const requested = String(competition)
+        .trim()
+        .toLowerCase();
 
       return (
-        String(m.competition_slug || "").toLowerCase() === requested ||
-        String(m.competition || "").toLowerCase() === requested
+        String(m.competition_slug || "").trim().toLowerCase() === requested ||
+        String(m.competition || "").trim().toLowerCase() === requested
       );
     }
 
@@ -162,18 +162,6 @@ export default async function handler(req, res) {
 
     const selectedH2H = h2hLeague.slice(0, 5);
 
-    function showMatch(m) {
-      return {
-        date: m.time,
-        competition: m.competition,
-        competition_slug: m.competition_slug,
-        home: m.home,
-        away: m.away,
-        home_score: m.home_score,
-        away_score: m.away_score
-      };
-    }
-
     const samples = {
       homeRecentForm: homeForm.length,
       awayRecentForm: awayForm.length,
@@ -189,6 +177,193 @@ export default async function handler(req, res) {
       samples.awayLastFiveAway === 5 &&
       samples.headToHead === 5;
 
+    function detectMarket() {
+      const m = String(market).toLowerCase();
+      const s = String(selection).toLowerCase();
+
+      if (
+        m.includes("both teams to score") ||
+        m.includes("btts")
+      ) {
+        if (s.includes("yes")) return { type: "btts", choice: "yes" };
+        if (s.includes("no")) return { type: "btts", choice: "no" };
+      }
+
+      if (
+        (m.includes("over/under") ||
+         m.includes("total") ||
+         m.includes("over under")) &&
+        (s.includes("over") || s.includes("under"))
+      ) {
+        const choice = s.includes("over") ? "over" : "under";
+
+        const numbers = [
+          line,
+          ...(String(selection).match(/\d+(?:\.\d+)?/g) || []),
+          ...(String(market).match(/\d+(?:\.\d+)?/g) || [])
+        ];
+
+        const parsedLine = numbers
+          .map(Number)
+          .find(n => Number.isFinite(n));
+
+        if (parsedLine !== undefined) {
+          return {
+            type: "total",
+            choice,
+            line: parsedLine
+          };
+        }
+      }
+
+      return null;
+    }
+
+    const marketRule = detectMarket();
+
+    function evaluate(match) {
+      const h = Number(match.home_score);
+      const a = Number(match.away_score);
+
+      if (!Number.isFinite(h) || !Number.isFinite(a)) {
+        return null;
+      }
+
+      if (marketRule.type === "total") {
+        const total = h + a;
+
+        if (total === marketRule.line) return null;
+
+        return marketRule.choice === "over"
+          ? total > marketRule.line
+          : total < marketRule.line;
+      }
+
+      if (marketRule.type === "btts") {
+        const bothScored = h > 0 && a > 0;
+
+        return marketRule.choice === "yes"
+          ? bothScored
+          : !bothScored;
+      }
+
+      return null;
+    }
+
+    function calculateRate(matches) {
+      let successes = 0;
+      let evaluated = 0;
+
+      for (const match of matches) {
+        const result = evaluate(match);
+
+        if (result === null) continue;
+
+        evaluated++;
+
+        if (result === true) {
+          successes++;
+        }
+      }
+
+      if (evaluated === 0) return null;
+
+      return {
+        successes,
+        evaluated,
+        percentage: successes / evaluated * 100
+      };
+    }
+
+    let calculation = null;
+
+    if (marketRule && enoughData) {
+      const h2hRate = calculateRate(selectedH2H);
+      const homeRate = calculateRate(homeForm);
+      const awayRate = calculateRate(awayForm);
+      const homeVenueRate = calculateRate(homeVenue);
+      const awayVenueRate = calculateRate(awayVenue);
+
+      const allRates = [
+        h2hRate,
+        homeRate,
+        awayRate,
+        homeVenueRate,
+        awayVenueRate
+      ];
+
+      if (allRates.every(rate => rate !== null)) {
+        const recentForm =
+          (homeRate.percentage + awayRate.percentage) / 2;
+
+        const venueSplit =
+          (
+            homeVenueRate.percentage +
+            awayVenueRate.percentage +
+            h2hRate.percentage
+          ) / 3;
+
+        const probability =
+          (
+            h2hRate.percentage +
+            recentForm +
+            venueSplit
+          ) / 3;
+
+        const decimalOdds = Number(odds);
+
+        const impliedProbability =
+          Number.isFinite(decimalOdds) && decimalOdds > 0
+            ? 100 / decimalOdds
+            : null;
+
+        const edge = impliedProbability === null
+          ? null
+          : probability - impliedProbability;
+
+        let classification = "Low";
+
+        if (probability >= 90) {
+          classification = "Very high";
+        } else if (probability >= 85) {
+          classification = "Good";
+        } else if (probability >= 80) {
+          classification = "Moderate";
+        }
+
+        calculation = {
+          h2h: h2hRate,
+          homeRecentForm: homeRate,
+          awayRecentForm: awayRate,
+          recentForm,
+          homeVenue: homeVenueRate,
+          awayVenue: awayVenueRate,
+          venueSplit,
+          finalProbability: probability,
+          impliedProbability,
+          edge,
+          classification
+        };
+      }
+    }
+
+    function showMatch(m) {
+      return {
+        date: m.time,
+        competition: m.competition,
+        competition_slug: m.competition_slug,
+        home: m.home,
+        away: m.away,
+        home_score: m.home_score,
+        away_score: m.away_score
+      };
+    }
+
+    const ready =
+      enoughData &&
+      marketRule !== null &&
+      calculation !== null;
+
     return res.status(200).json({
       success: true,
 
@@ -203,7 +378,8 @@ export default async function handler(req, res) {
         market,
         selection,
         line: line ?? null,
-        odds: odds ?? null
+        odds: odds ?? null,
+        calculationType: marketRule?.type || "unsupported"
       },
 
       sampleSizes: samples,
@@ -216,11 +392,16 @@ export default async function handler(req, res) {
         headToHead: selectedH2H.map(showMatch)
       },
 
-      readyForMarketCalculation: false,
+      readyForMarketCalculation: ready,
+      calculation,
 
-      message: enoughData
-        ? "Historical samples retrieved. Market-specific calculations still need to be implemented."
-        : "Insufficient historical data. No probability calculated."
+      message: ready
+        ? "Market calculation completed using the selected competition only."
+        : !enoughData
+          ? "Insufficient historical samples. No probability calculated."
+          : !marketRule
+            ? "This market is not supported by the calculation engine yet."
+            : "Insufficient valid market results. No probability calculated."
     });
 
   } catch (error) {
