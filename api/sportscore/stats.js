@@ -33,12 +33,10 @@ export default async function handler(req, res) {
 
     async function findTeam(name) {
       const url = base + "/api/v1/search/?" +
-        new URLSearchParams({ q: name, sport, limit: "30" });
+        new URLSearchParams({ q: name, sport, limit: "5" });
 
       const data = await getJSON(url);
-      const teams = data.teams || [];
-
-      const team = teams.find(t =>
+      const team = (data.teams || []).find(t =>
         t.name?.toLowerCase() === name.toLowerCase()
       );
 
@@ -75,65 +73,105 @@ export default async function handler(req, res) {
             sport,
             team1: homeTeam.slug,
             team2: awayTeam.slug,
-            limit: "5"
+            limit: "30"
           }))
       ]);
 
-    if (homeResult.status !== "fulfilled" ||
-        awayResult.status !== "fulfilled" ||
-        h2hResult.status !== "fulfilled") {
+    if (
+      homeResult.status !== "fulfilled" ||
+      awayResult.status !== "fulfilled" ||
+      h2hResult.status !== "fulfilled"
+    ) {
       return res.status(502).json({
         success: false,
         error: "One or more statistics sources are unavailable."
       });
     }
 
-    const homeData = homeResult.value;
-    const awayData = awayResult.value;
-    const h2hData = h2hResult.value;
+    const homeMatches = homeResult.value.matches || [];
+    const awayMatches = awayResult.value.matches || [];
+    const h2hMatches = h2hResult.value.matches || [];
 
-    function finished(matches) {
-      return (matches || [])
-        .filter(m =>
-          m.status === "finished" &&
-          m.home_score !== null &&
-          m.away_score !== null &&
-          Number.isFinite(Number(m.home_score)) &&
-          Number.isFinite(Number(m.away_score))
-        )
-        .sort((a, b) =>
-          new Date(b.time) - new Date(a.time)
-        );
+    function isFinished(m) {
+      return m.status === "finished" &&
+        m.home_score !== null &&
+        m.away_score !== null &&
+        Number.isFinite(Number(m.home_score)) &&
+        Number.isFinite(Number(m.away_score));
     }
 
-    const homeMatches = finished(homeData.matches);
-    const awayMatches = finished(awayData.matches);
-    const h2hMatches = finished(h2hData.matches);
+    const teamHistoryH2H = [
+      ...homeMatches,
+      ...awayMatches
+    ].filter(m =>
+      isFinished(m) &&
+      (
+        (m.home_slug === homeTeam.slug &&
+         m.away_slug === awayTeam.slug) ||
+        (m.home_slug === awayTeam.slug &&
+         m.away_slug === homeTeam.slug)
+      )
+    );
 
-    const competitions = [...new Set([
+    const uniqueHistoryH2H = [
+      ...new Map(
+        teamHistoryH2H.map(m => [
+          [
+            m.time,
+            m.home_slug,
+            m.away_slug,
+            m.competition_slug
+          ].join("|"),
+          m
+        ])
+      ).values()
+    ];
+
+    function showMatch(m) {
+      return {
+        date: m.time,
+        competition: m.competition,
+        competition_slug: m.competition_slug,
+        home: m.home,
+        away: m.away,
+        home_score: m.home_score,
+        away_score: m.away_score
+      };
+    }
+
+    const allCompetitions = [...new Set([
       ...homeMatches,
       ...awayMatches,
-      ...h2hMatches
+      ...h2hMatches,
+      ...uniqueHistoryH2H
     ].map(m => m.competition_slug).filter(Boolean))];
 
     if (!competition) {
       return res.status(200).json({
         success: true,
-        sport,
         homeTeam,
         awayTeam,
-        competitions,
-        availableFinishedMatches: {
-          home: homeMatches.length,
-          away: awayMatches.length,
-          h2h: h2hMatches.length
+        h2hEndpoint: {
+          requestedLimit: 30,
+          returnedCount: h2hMatches.length,
+          records: h2hMatches.map(showMatch)
         },
-        message: "Choose the selected competition before calculating probability."
+        teamHistoryH2H: {
+          returnedCount: uniqueHistoryH2H.length,
+          records: uniqueHistoryH2H.map(showMatch)
+        },
+        competitions: allCompetitions,
+        message: "H2H audit completed."
       });
     }
 
     const sameCompetition = matches =>
-      matches.filter(m => m.competition_slug === competition);
+      matches.filter(m =>
+        isFinished(m) &&
+        m.competition_slug === competition
+      ).sort((a, b) =>
+        new Date(b.time) - new Date(a.time)
+      );
 
     const homeLeague = sameCompetition(homeMatches);
     const awayLeague = sameCompetition(awayMatches);
@@ -158,7 +196,6 @@ export default async function handler(req, res) {
       homeTeam,
       awayTeam,
       selectedCompetition: competition,
-
       sampleSizes: {
         homeRecentForm: homeForm.length,
         awayRecentForm: awayForm.length,
@@ -166,7 +203,6 @@ export default async function handler(req, res) {
         awayLastFiveAway: awayVenue.length,
         headToHead: selectedH2H.length
       },
-
       matches: {
         homeRecentForm: homeForm,
         awayRecentForm: awayForm,
@@ -174,9 +210,8 @@ export default async function handler(req, res) {
         awayLastFiveAway: awayVenue,
         headToHead: selectedH2H
       },
-
       readyForMarketCalculation: false,
-      message: "Historical data filtered. Exact market and selection are still required before probability can be calculated."
+      message: "Historical data filtered. Exact market and selection are still required."
     });
 
   } catch (error) {
