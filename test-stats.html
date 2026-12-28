@@ -1,63 +1,30 @@
 <!DOCTYPE html>
 <html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Safe Analysis Test</title>
-</head>
-<body style="background:#111;color:white;font-family:Arial;padding:20px">
-  <h2>SportScore Connection Test</h2>
+<body style="background:#111;color:white;font-family:Arial;padding:15px">
+<h2>H2H Data Test</h2>
+<button onclick="test()" style="padding:15px">Test H2H</button>
+<pre id="result" style="white-space:pre-wrap"></pre>
 
-  <input id="home" value="Arsenal" placeholder="Home team"
-    style="padding:12px;width:90%;margin:8px 0">
-
-  <input id="away" value="Chelsea" placeholder="Away team"
-    style="padding:12px;width:90%;margin:8px 0">
-
-  <select id="sport" style="padding:12px;width:96%">
-    <option value="football">Football</option>
-    <option value="basketball">Basketball</option>
-  </select>
-
-  <button onclick="test()" style="padding:14px;margin-top:12px">
-    Test Statistics
-  </button>
-
-  <pre id="result" style="white-space:pre-wrap"></pre>
-
-  <script>
-    async function test() {
-      const result = document.getElementById("result");
-      result.textContent = "Testing...";
-
-      try {
-        const response = await fetch("/api/sportscore/stats", {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({
-            home: document.getElementById("home").value,
-            away: document.getElementById("away").value,
-            sport: document.getElementById("sport").value
-          })
-        });
-
-        const data = await response.json();
-
-        const homeMatches = data.homeHistory?.matches || [];
-        const awayMatches = data.awayHistory?.matches || [];
-        const h2h = data.headToHead;
-
-        result.textContent =
-          "Connection: " + (data.success ? "SUCCESS" : "FAILED") + "\n\n" +
-          "Home team: " + (data.homeTeam?.name || "Unavailable") + "\n" +
-          "Away team: " + (data.awayTeam?.name || "Unavailable") + "\n\n" +
-          "Home matches returned: " + homeMatches.length + "\n" +
-          "Away matches returned: " + awayMatches.length + "\n" +
-          "H2H data: " + (h2h ? "AVAILABLE" : "NOT AVAILABLE") + "\n\n" +
-          "Warnings: " + (data.warnings?.join(", ") || "None");
-      } catch (error) {
-        result.textContent = "Connection failed: " + error.message;
-      }
-    }
-  </script>
+<script>
+async function test() {
+ const r = document.getElementById("result");
+ r.textContent = "Loading...";
+ try {
+  const response = await fetch("/api/sportscore/stats", {
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({
+    home:"Arsenal",
+    away:"Chelsea",
+    sport:"football"
+   })
+  });
+  const data = await response.json();
+  r.textContent = JSON.stringify(data.headToHead, null, 2);
+ } catch(e) {
+  r.textContent = e.message;
+ }
+}
+</script>
 </body>
 </html>
