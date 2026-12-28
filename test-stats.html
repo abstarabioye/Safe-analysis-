@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html>
 <body style="background:#111;color:white;font-family:Arial;padding:20px">
-<h2>SportyBet Selection Data Test</h2>
-<button onclick="test()" style="padding:15px">Inspect Selection</button>
+<h2>Basketball Statistics Test</h2>
+<button onclick="test()" style="padding:15px">Test NBA Statistics</button>
 <pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 
 <script>
@@ -11,21 +11,19 @@ async function test() {
   r.textContent = "Loading...";
 
   try {
-    const response = await fetch("/api/sportybet/check", {
+    const response = await fetch("/api/sportscore/stats", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({code: "Y0W2Q2"})
+      body: JSON.stringify({
+        home: "Miami Heat",
+        away: "Charlotte Hornets",
+        sport: "basketball",
+        competition: "NBA"
+      })
     });
 
-    const d = await response.json();
-
-    r.textContent = JSON.stringify({
-      total: d.total,
-      available: d.available,
-      unavailable: d.unavailable,
-      debugFirstSelection: d.debugFirstSelection
-    }, null, 2);
-
+    const data = await response.json();
+    r.textContent = JSON.stringify(data, null, 2);
   } catch(e) {
     r.textContent = "Error: " + e.message;
   }
