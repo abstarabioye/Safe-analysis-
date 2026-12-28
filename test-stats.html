@@ -1,41 +1,29 @@
 <!DOCTYPE html>
 <html>
 <body style="background:#111;color:white;font-family:Arial;padding:20px">
-<h2>Premier League H2H Verification</h2>
-<button onclick="test()" style="padding:15px">Test EPL H2H</button>
+<h2>SportyBet Selection Data Test</h2>
+<button onclick="test()" style="padding:15px">Inspect Selection</button>
 <pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 
 <script>
 async function test() {
   const r = document.getElementById("result");
-  r.textContent = "Testing...";
+  r.textContent = "Loading...";
 
   try {
-    const response = await fetch("/api/sportscore/stats", {
+    const response = await fetch("/api/sportybet/check", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({
-        home: "Arsenal",
-        away: "Chelsea",
-        sport: "football",
-        competition: "english-premier-league"
-      })
+      body: JSON.stringify({code: "Y0W2Q2"})
     });
 
     const d = await response.json();
 
     r.textContent = JSON.stringify({
-      success: d.success,
-      selectedCompetition: d.selectedCompetition,
-      sampleSizes: d.sampleSizes,
-      lastFiveH2H: d.matches?.headToHead?.map(m => ({
-        date: m.time,
-        competition: m.competition,
-        home: m.home,
-        away: m.away,
-        score: m.home_score + "-" + m.away_score
-      })),
-      error: d.error
+      total: d.total,
+      available: d.available,
+      unavailable: d.unavailable,
+      debugFirstSelection: d.debugFirstSelection
     }, null, 2);
 
   } catch(e) {
