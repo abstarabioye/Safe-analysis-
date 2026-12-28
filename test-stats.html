@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html>
 <body style="background:#111;color:white;font-family:Arial;padding:20px">
-<h2>H2H Records Audit</h2>
-<button onclick="test()" style="padding:15px">Inspect H2H Records</button>
-<pre id="result" style="white-space:pre-wrap"></pre>
+<h2>H2H History Comparison</h2>
+<button onclick="test()" style="padding:15px">Check Both Histories</button>
+<pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 
 <script>
 async function test() {
@@ -25,9 +25,9 @@ async function test() {
 
     r.textContent = JSON.stringify({
       success: d.success,
-      totalH2HReturned: d.availableFinishedMatches?.h2h,
+      h2hEndpoint: d.h2hEndpoint,
+      teamHistoryH2H: d.teamHistoryH2H,
       competitions: d.competitions,
-      message: d.message,
       error: d.error
     }, null, 2);
 
