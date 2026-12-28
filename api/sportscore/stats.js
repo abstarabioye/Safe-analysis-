@@ -33,7 +33,7 @@ export default async function handler(req, res) {
 
     async function findTeam(name) {
       const url = base + "/api/v1/search/?" +
-        new URLSearchParams({ q: name, sport, limit: "5" });
+        new URLSearchParams({ q: name, sport, limit: "30" });
 
       const data = await getJSON(url);
       const teams = data.teams || [];
