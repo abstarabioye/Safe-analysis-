@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html>
 <body style="background:#111;color:white;font-family:Arial;padding:20px">
-<h2>Premier League Filter Test</h2>
-<button onclick="test()" style="padding:15px">Test Premier League</button>
+<h2>H2H Records Audit</h2>
+<button onclick="test()" style="padding:15px">Inspect H2H Records</button>
 <pre id="result" style="white-space:pre-wrap"></pre>
 
 <script>
@@ -17,8 +17,7 @@ async function test() {
       body: JSON.stringify({
         home: "Arsenal",
         away: "Chelsea",
-        sport: "football",
-        competition: "english-premier-league"
+        sport: "football"
       })
     });
 
@@ -26,9 +25,8 @@ async function test() {
 
     r.textContent = JSON.stringify({
       success: d.success,
-      selectedCompetition: d.selectedCompetition,
-      sampleSizes: d.sampleSizes,
-      readyForMarketCalculation: d.readyForMarketCalculation,
+      totalH2HReturned: d.availableFinishedMatches?.h2h,
+      competitions: d.competitions,
       message: d.message,
       error: d.error
     }, null, 2);
