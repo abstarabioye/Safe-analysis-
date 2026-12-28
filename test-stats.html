@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html>
 <body style="background:#111;color:white;font-family:Arial;padding:20px">
-<h2>H2H History Comparison</h2>
-<button onclick="test()" style="padding:15px">Check Both Histories</button>
+<h2>Premier League H2H Verification</h2>
+<button onclick="test()" style="padding:15px">Test EPL H2H</button>
 <pre id="result" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
 
 <script>
@@ -17,7 +17,8 @@ async function test() {
       body: JSON.stringify({
         home: "Arsenal",
         away: "Chelsea",
-        sport: "football"
+        sport: "football",
+        competition: "english-premier-league"
       })
     });
 
@@ -25,9 +26,15 @@ async function test() {
 
     r.textContent = JSON.stringify({
       success: d.success,
-      h2hEndpoint: d.h2hEndpoint,
-      teamHistoryH2H: d.teamHistoryH2H,
-      competitions: d.competitions,
+      selectedCompetition: d.selectedCompetition,
+      sampleSizes: d.sampleSizes,
+      lastFiveH2H: d.matches?.headToHead?.map(m => ({
+        date: m.time,
+        competition: m.competition,
+        home: m.home,
+        away: m.away,
+        score: m.home_score + "-" + m.away_score
+      })),
       error: d.error
     }, null, 2);
 
