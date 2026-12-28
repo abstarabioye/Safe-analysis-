@@ -2,22 +2,20 @@
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Safe Analysis - Stats Test</title>
+  <title>Safe Analysis Test</title>
 </head>
 <body style="background:#111;color:white;font-family:Arial;padding:20px">
   <h2>SportScore Connection Test</h2>
 
-  <input id="home" placeholder="Home team"
-    value="Miami Heat"
+  <input id="home" value="Arsenal" placeholder="Home team"
     style="padding:12px;width:90%;margin:8px 0">
 
-  <input id="away" placeholder="Away team"
-    value="Charlotte Hornets"
+  <input id="away" value="Chelsea" placeholder="Away team"
     style="padding:12px;width:90%;margin:8px 0">
 
   <select id="sport" style="padding:12px;width:96%">
-    <option value="basketball">Basketball</option>
     <option value="football">Football</option>
+    <option value="basketball">Basketball</option>
   </select>
 
   <button onclick="test()" style="padding:14px;margin-top:12px">
@@ -29,7 +27,7 @@
   <script>
     async function test() {
       const result = document.getElementById("result");
-      result.textContent = "Testing connection...";
+      result.textContent = "Testing...";
 
       try {
         const response = await fetch("/api/sportscore/stats", {
@@ -43,7 +41,19 @@
         });
 
         const data = await response.json();
-        result.textContent = JSON.stringify(data, null, 2);
+
+        const homeMatches = data.homeHistory?.matches || [];
+        const awayMatches = data.awayHistory?.matches || [];
+        const h2h = data.headToHead;
+
+        result.textContent =
+          "Connection: " + (data.success ? "SUCCESS" : "FAILED") + "\n\n" +
+          "Home team: " + (data.homeTeam?.name || "Unavailable") + "\n" +
+          "Away team: " + (data.awayTeam?.name || "Unavailable") + "\n\n" +
+          "Home matches returned: " + homeMatches.length + "\n" +
+          "Away matches returned: " + awayMatches.length + "\n" +
+          "H2H data: " + (h2h ? "AVAILABLE" : "NOT AVAILABLE") + "\n\n" +
+          "Warnings: " + (data.warnings?.join(", ") || "None");
       } catch (error) {
         result.textContent = "Connection failed: " + error.message;
       }
