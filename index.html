@@ -20,9 +20,12 @@ h2{color:#d6ad45;font-size:20px}
 .selection{border:1px solid #444;padding:13px;border-radius:9px;margin:12px 0}
 .name{font-weight:bold;color:#fff;font-size:16px}
 .gold{color:#d6ad45}
+.good{color:#65d68a}
+.bad{color:#ff7777}
 button{cursor:pointer}
 button:disabled{opacity:.4}
 .hidden{display:none}
+.metric{display:flex;justify-content:space-between;gap:12px;margin:9px 0}
 </style>
 </head>
 <body>
@@ -71,6 +74,7 @@ let currentSelections=[];
 let mergedSelections=[];
 let analysisResults={};
 let timer;
+let analysisRun=0;
 
 function show(page){
 ['analyse','merge','chart'].forEach(id=>{
@@ -99,10 +103,8 @@ return data;
 function flattenSelections(items){
 const entries=[];
 items.forEach(event=>{
-const markets=Array.isArray(event.markets)?event.markets:[];
-markets.forEach(market=>{
-const outcomes=Array.isArray(market.outcomes)?market.outcomes:[];
-outcomes.forEach(outcome=>{
+(event.markets||[]).forEach(market=>{
+(market.outcomes||[]).forEach(outcome=>{
 entries.push({event,market,outcome});
 });
 });
@@ -122,12 +124,16 @@ return '';
 }
 
 function getLine(entry){
-const specifier=entry.market?.specifier||'';
-const match=String(specifier).match(/(?:total|hcp|handicap|spread)=[+-]?(\d+(?:\.\d+)?)/i);
+const specifier=String(entry.market?.specifier||'');
+const match=specifier.match(/(?:total|hcp|handicap|spread)=[+-]?(\d+(?:\.\d+)?)/i);
 if(match)return Number(match[1]);
 
-const desc=entry.market?.desc||'';
-const descMatch=String(desc).match(/(\d+(?:\.\d+)?)/);
+const outcome=String(entry.outcome?.desc||'');
+const outcomeMatch=outcome.match(/\b(?:over|under)\s*(\d+(?:\.\d+)?)/i);
+if(outcomeMatch)return Number(outcomeMatch[1]);
+
+const desc=String(entry.market?.desc||'');
+const descMatch=desc.match(/(\d+(?:\.\d+)?)/);
 return descMatch?Number(descMatch[1]):null;
 }
 
@@ -163,20 +169,76 @@ const data=await response.json();
 if(!response.ok||!data.success){
 throw new Error(data.error||'Statistics retrieval failed.');
 }
-
 return data;
 }
 
+function percent(value){
+return Number.isFinite(Number(value))?Number(value).toFixed(1)+'%':'—';
+}
+
+function rateRow(label,rate){
+if(!rate)return '';
+return `<div class="metric"><span>${label}</span><b>${rate.successes}/${rate.evaluated} (${percent(rate.percentage)})</b></div>`;
+}
+
 function sampleText(samples){
-if(!samples)return 'Historical samples unavailable.';
+if(!samples)return '<p class="small">Historical samples unavailable.</p>';
+
 return `
 <div class="panel">
-<p class="gold"><b>Historical data retrieved</b></p>
-<p>H2H: ${samples.headToHead}/5</p>
-<p>Home recent form: ${samples.homeRecentForm}/10</p>
-<p>Away recent form: ${samples.awayRecentForm}/10</p>
-<p>Home last five at home: ${samples.homeLastFiveAtHome}/5</p>
-<p>Away last five away: ${samples.awayLastFiveAway}/5</p>
+<p class="gold"><b>Historical sample sizes</b></p>
+${rateSample('H2H',samples.headToHead,5)}
+${rateSample('Home recent form',samples.homeRecentForm,10)}
+${rateSample('Away recent form',samples.awayRecentForm,10)}
+${rateSample('Home last five at home',samples.homeLastFiveAtHome,5)}
+${rateSample('Away last five away',samples.awayLastFiveAway,5)}
+</div>`;
+}
+
+function rateSample(label,value,total){
+return `<div class="metric"><span>${label}</span><b>${value??0}/${total}</b></div>`;
+}
+
+function calculationHTML(data){
+const c=data.calculation;
+
+if(!c){
+let diagnostics='';
+if(data.diagnostics){
+const d=data.diagnostics;
+diagnostics=`
+<div class="panel">
+<p class="gold"><b>Data diagnostics</b></p>
+${rateSample('Raw home records',d.rawHomeMatches, d.rawHomeMatches)}
+${rateSample('Raw away records',d.rawAwayMatches, d.rawAwayMatches)}
+${rateSample('Raw H2H records',d.rawH2HMatches,d.rawH2HMatches)}
+${rateSample('Home records in competition',d.homeMatchesInCompetition,d.homeMatchesInCompetition)}
+${rateSample('Away records in competition',d.awayMatchesInCompetition,d.awayMatchesInCompetition)}
+${rateSample('H2H records in competition',d.h2hMatchesInCompetition,d.h2hMatchesInCompetition)}
+<p class="small">Competition key: ${escapeHTML(d.requestedCompetitionKey||'Unavailable')}</p>
+</div>`;
+}
+
+return `<p class="small bad">Probability: ${escapeHTML(data.message||'Insufficient data. No probability calculated.')}</p>${diagnostics}`;
+}
+
+return `
+<div class="panel">
+<p class="gold"><b>Probability analysis</b></p>
+<div class="metric"><span>Final probability</span><b class="gold">${percent(c.finalProbability)}</b></div>
+<div class="metric"><span>Classification</span><b>${escapeHTML(c.classification||'—')}</b></div>
+<div class="metric"><span>Implied probability</span><b>${percent(c.impliedProbability)}</b></div>
+<div class="metric"><span>Edge</span><b class="${Number(c.edge)>=0?'good':'bad'}">${c.edge===null?'—':(Number(c.edge)>0?'+':'')+percent(c.edge)}</b></div>
+<hr style="border-color:#444">
+<p class="gold"><b>Formula breakdown</b></p>
+${rateRow('H2H',c.h2h)}
+${rateRow('Home recent form',c.homeRecentForm)}
+${rateRow('Away recent form',c.awayRecentForm)}
+${rateRow('Combined recent form',{successes:'',evaluated:'',percentage:c.recentForm})}
+${rateRow('Home venue form',c.homeVenue)}
+${rateRow('Away venue form',c.awayVenue)}
+${rateRow('Venue split',{successes:'',evaluated:'',percentage:c.venueSplit})}
+<p class="small">Edge = model probability minus implied probability. Bookmaker margin may affect the comparison. Your formula includes H2H twice.</p>
 </div>`;
 }
 
@@ -190,19 +252,16 @@ const away=event.awayTeamName||event.awayName||'';
 const match=home&&away?home+' vs '+away:'Match details unavailable';
 const competition=getCompetition(entry);
 const sport=event.sport?.name||'';
-const resultKey=entry.key||'';
-const result=analysisResults[resultKey];
+const result=analysisResults[entry.key];
 
 let analysisHTML='<p class="small">Statistics not requested yet.</p>';
 
 if(result?.loading){
 analysisHTML='<p class="small">Retrieving historical statistics...</p>';
 }else if(result?.error){
-analysisHTML='<p class="small">Statistics: '+escapeHTML(result.error)+'</p>';
+analysisHTML='<p class="small bad">Statistics: '+escapeHTML(result.error)+'</p>';
 }else if(result?.data){
-analysisHTML=sampleText(result.data.sampleSizes)+
-'<p class="small">Probability: Not calculated — market success calculation is not yet implemented.</p>'+
-'<p class="small">Edge: Not calculated</p>';
+analysisHTML=sampleText(result.data.sampleSizes)+calculationHTML(result.data);
 }
 
 const button=source==='chart'?'':`
@@ -226,7 +285,10 @@ ${button}
 function assignKeys(entries,prefix){
 return entries.map((entry,index)=>({
 ...entry,
-key:prefix+'-'+index+'-'+(entry.event?.eventId||'event')
+key:prefix+'-'+index+'-'+
+(entry.event?.eventId||entry.event?.id||'event')+'-'+
+(entry.market?.id||'market')+'-'+
+(entry.outcome?.id||'outcome')
 }));
 }
 
@@ -237,6 +299,9 @@ currentSelections.map((entry,i)=>selectionCard(entry,i,'current')).join('');
 
 async function analyseSelections(){
 const button=document.getElementById('analyseBtn');
+const status=document.getElementById('status');
+const run=++analysisRun;
+
 button.disabled=true;
 analysisResults={};
 
@@ -245,18 +310,43 @@ analysisResults[entry.key]={loading:true};
 });
 
 renderCurrent();
+status.textContent='Analysing selections...';
 
-await Promise.all(currentSelections.map(async entry=>{
+let next=0;
+let completed=0;
+
+async function worker(){
+while(next<currentSelections.length){
+const index=next++;
+const entry=currentSelections[index];
+
 try{
 const data=await retrieveStats(entry);
-analysisResults[entry.key]={data};
+if(run===analysisRun)analysisResults[entry.key]={data};
 }catch(error){
-analysisResults[entry.key]={error:error.message};
+if(run===analysisRun)analysisResults[entry.key]={error:error.message};
 }
-}));
 
+completed++;
+if(run===analysisRun){
+status.textContent='Analysing selections: '+completed+' of '+currentSelections.length;
 renderCurrent();
+}
+}
+}
+
+await Promise.all(
+Array.from(
+{length:Math.min(3,currentSelections.length)},
+()=>worker()
+)
+);
+
+if(run===analysisRun){
+renderCurrent();
+status.textContent='Analysis complete: '+completed+' selections checked.';
 button.disabled=false;
+}
 }
 
 document.getElementById('analyseBtn').onclick=analyseSelections;
@@ -266,14 +356,22 @@ const selections=source==='merged'?mergedSelections:currentSelections;
 const entry=selections[index];
 if(!entry)return;
 
+try{
 let saved=JSON.parse(localStorage.getItem('safeChart')||'[]');
 saved.push(entry);
 localStorage.setItem('safeChart',JSON.stringify(saved));
 alert('Selection added to Chart');
+}catch(error){
+alert('Could not save selection to Chart.');
+}
 }
 
 function renderChart(){
-let saved=JSON.parse(localStorage.getItem('safeChart')||'[]');
+let saved=[];
+try{
+saved=JSON.parse(localStorage.getItem('safeChart')||'[]');
+}catch(error){saved=[];}
+
 document.getElementById('chartItems').innerHTML=saved.length?
 saved.map((entry,i)=>selectionCard(entry,i,'chart')).join(''):
 '<p class="small">No selections added yet.</p>';
@@ -283,6 +381,7 @@ const codeInput=document.getElementById('singleCode');
 
 codeInput.addEventListener('input',()=>{
 clearTimeout(timer);
+analysisRun++;
 currentSelections=[];
 analysisResults={};
 
