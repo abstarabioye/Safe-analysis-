@@ -20,7 +20,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: "Invalid sport" });
     }
 
-    const base = "https://sportscore.com";
+    const BASE = "https://sportscore.com";
 
     async function getJSON(url) {
       const response = await fetch(url, {
@@ -31,33 +31,136 @@ export default async function handler(req, res) {
       });
 
       if (!response.ok) {
-        throw new Error("SportScore returned " + response.status);
+        throw new Error("SportScore returned HTTP " + response.status);
       }
 
       return response.json();
     }
 
-    function list(data) {
-      return Array.isArray(data?.matches) ? data.matches : [];
+    function normalize(value) {
+      return String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/&/g, "and")
+        .replace(/[^a-z0-9]/g, "");
+    }
+
+    function words(value) {
+      return String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    }
+
+    // Common short names and alternate names.
+    // These are only search alternatives, never automatic proof of identity.
+    const TEAM_ALIASES = {
+      "man city": ["Manchester City"],
+      "mancity": ["Manchester City"],
+      "man utd": ["Manchester United"],
+      "manutd": ["Manchester United"],
+      "utd": ["Manchester United"],
+      "spurs": ["Tottenham Hotspur"],
+      "psg": ["Paris Saint-Germain"],
+      "paris sg": ["Paris Saint-Germain"],
+      "porto": ["FC Porto"],
+      "benfica": ["SL Benfica"],
+      "sporting": ["Sporting CP"],
+      "bayern": ["Bayern Munich"],
+      "inter": ["Inter Milan"],
+      "ac milan": ["Milan"],
+      "atletico": ["Atletico Madrid"],
+      "athletic bilbao": ["Athletic Club"],
+      "real sociedad": ["Real Sociedad"],
+      "betis": ["Real Betis"],
+      "parma calcio": ["Parma"],
+      "como 1907": ["Como"],
+      "sunderland afc": ["Sunderland"],
+      "espanyol": ["RCD Espanyol"],
+      "psv": ["PSV Eindhoven"],
+      "ajax": ["Ajax Amsterdam"]
+    };
+
+    function teamScore(requested, candidate) {
+      const a = normalize(requested);
+      const b = normalize(candidate);
+
+      if (!a || !b) return 0;
+      if (a === b) return 100;
+
+      const aw = words(requested);
+      const bw = words(candidate);
+
+      const aSet = new Set(aw);
+      const bSet = new Set(bw);
+
+      const common = [...aSet].filter(word => bSet.has(word)).length;
+      const overlap = common / Math.max(aSet.size, bSet.size);
+
+      if (overlap >= 0.8 && common >= 1) return 85;
+      if (overlap >= 0.6 && common >= 2) return 75;
+
+      return 0;
     }
 
     async function findTeam(name) {
-      const url = base + "/api/v1/search/?" +
-        new URLSearchParams({ q: name, sport, limit: "10" });
+      const alternatives = [
+        name,
+        ...(TEAM_ALIASES[String(name).toLowerCase()] || [])
+      ];
 
-      const data = await getJSON(url);
-      const teams = data.teams || [];
+      const found = new Map();
 
-      const team = teams.find(t =>
-        String(t.name || "").trim().toLowerCase() ===
-        name.trim().toLowerCase()
-      );
+      for (const query of [...new Set(alternatives)]) {
+        const url = BASE + "/api/v1/search/?" +
+          new URLSearchParams({
+            q: query,
+            sport,
+            limit: "20"
+          });
 
-      if (!team?.slug) {
-        throw new Error("Exact team match not found: " + name);
+        const data = await getJSON(url);
+
+        for (const team of data.teams || []) {
+          if (team.slug && team.name) {
+            found.set(team.slug, team);
+          }
+        }
       }
 
-      return { name: team.name, slug: team.slug };
+      const candidates = [...found.values()]
+        .map(team => ({
+          team,
+          score: Math.max(
+            ...alternatives.map(query =>
+              teamScore(query, team.name)
+            )
+          )
+        }))
+        .filter(item => item.score >= 75)
+        .sort((a, b) => b.score - a.score);
+
+      if (!candidates.length) {
+        throw new Error("Team not confidently matched: " + name);
+      }
+
+      const best = candidates[0];
+      const second = candidates[1];
+
+      if (second && second.score === best.score &&
+          second.team.slug !== best.team.slug) {
+        throw new Error("Ambiguous team match: " + name);
+      }
+
+      return {
+        name: best.team.name,
+        slug: best.team.slug
+      };
     }
 
     const [homeTeam, awayTeam] = await Promise.all([
@@ -65,104 +168,130 @@ export default async function handler(req, res) {
       findTeam(away)
     ]);
 
-    const results = await Promise.allSettled([
-      getJSON(base + "/api/widget/team/?" +
+    const historyRequests = await Promise.allSettled([
+      getJSON(BASE + "/api/widget/team/?" +
         new URLSearchParams({
           sport,
           slug: homeTeam.slug,
-          limit: "30"
+          limit: "50"
         })),
 
-      getJSON(base + "/api/widget/team/?" +
+      getJSON(BASE + "/api/widget/team/?" +
         new URLSearchParams({
           sport,
           slug: awayTeam.slug,
-          limit: "30"
+          limit: "50"
         })),
 
-      getJSON(base + "/api/v1/h2h/?" +
+      getJSON(BASE + "/api/v1/h2h/?" +
         new URLSearchParams({
           sport,
           team1: homeTeam.slug,
           team2: awayTeam.slug,
-          limit: "30"
+          limit: "50"
         }))
     ]);
 
-    const failed = results
-      .map((r, i) => r.status === "rejected" ? i : -1)
-      .filter(i => i !== -1);
+    const failed = historyRequests
+      .map((result, index) =>
+        result.status === "rejected" ? index : -1
+      )
+      .filter(index => index !== -1);
 
     if (failed.length) {
       return res.status(502).json({
         success: false,
-        error: "SportScore history request failed.",
-        failedSources: failed.map(i =>
-          ["home team history", "away team history", "head-to-head"][i]
+        error: "One or more SportScore history requests failed.",
+        failedSources: failed.map(index =>
+          ["home history", "away history", "head-to-head"][index]
         ),
-        details: results
-          .filter(r => r.status === "rejected")
-          .map(r => r.reason?.message || "Unknown error")
+        details: historyRequests
+          .filter(result => result.status === "rejected")
+          .map(result => result.reason?.message || "Unknown error")
       });
     }
 
-    const homeMatches = list(results[0].value);
-    const awayMatches = list(results[1].value);
-    const h2hMatches = list(results[2].value);
-
-    function normalize(value) {
-      return String(value || "")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "");
+    function extractMatches(data) {
+      if (Array.isArray(data?.matches)) return data.matches;
+      if (Array.isArray(data?.events)) return data.events;
+      if (Array.isArray(data?.data)) return data.data;
+      return [];
     }
 
+    const homeMatches = extractMatches(historyRequests[0].value);
+    const awayMatches = extractMatches(historyRequests[1].value);
+    const h2hMatches = extractMatches(historyRequests[2].value);
+
+    // Competition matching is dynamic. Country prefixes are removed,
+    // but cup/league distinctions are preserved.
+    const COUNTRY_WORDS = new Set([
+      "english", "england",
+      "spanish", "spain",
+      "italian", "italy",
+      "german", "germany",
+      "french", "france",
+      "portuguese", "portugal",
+      "dutch", "netherlands",
+      "belgian", "belgium",
+      "scottish", "scotland",
+      "turkish", "turkey",
+      "saudi", "brazilian", "brazil",
+      "argentinian", "argentina"
+    ]);
+
     function competitionKey(value) {
-      let key = normalize(value);
+      const tokens = words(value)
+        .filter(token => !COUNTRY_WORDS.has(token));
 
-      const aliases = {
-        "eflchampionship": "championship",
-        "englishchampionship": "championship",
-        "primeiraliga": "ligaportugal",
-        "portugueseleague": "ligaportugal",
-        "englishpremierleague": "premierleague"
-      };
-
-      return aliases[key] || key.replace(/^english/, "");
+      return tokens.join("");
     }
 
     function competitionValues(match) {
-      const c = match.competition;
+      const competitionValue = match.competition;
 
       return [
-        typeof c === "string" ? c : c?.name,
+        typeof competitionValue === "string"
+          ? competitionValue
+          : competitionValue?.name,
+        match.competition_name,
         match.competition_slug,
-        match.tournament,
-        match.tournament_name
+        match.tournament_name,
+        match.tournament
       ].filter(Boolean);
     }
 
-    const requestedCompetition = competitionKey(competition);
+    const requestedCompetitionKey = competitionKey(competition);
 
     function sameCompetition(match) {
-      return competitionValues(match).some(value =>
-        competitionKey(value) === requestedCompetition
+      const values = competitionValues(match);
+
+      return values.some(value =>
+        competitionKey(value) === requestedCompetitionKey
       );
     }
 
     function isFinished(match) {
-      const status = normalize(match.status);
+      const statusValue = match.status;
+      const status = normalize(
+        typeof statusValue === "object"
+          ? statusValue?.name || statusValue?.type
+          : statusValue
+      );
 
-      const finishedStatuses = [
+      const finishedStatuses = new Set([
         "finished",
         "ended",
         "ft",
         "fulltime",
-        "completed"
-      ];
+        "fulltime90",
+        "completed",
+        "aet",
+        "afterextratime",
+        "penalties",
+        "finishedafterpenalties"
+      ]);
 
-      return finishedStatuses.includes(status) &&
+      const hasScores =
         match.home_score !== null &&
         match.home_score !== undefined &&
         match.away_score !== null &&
@@ -171,14 +300,21 @@ export default async function handler(req, res) {
         match.away_score !== "" &&
         Number.isFinite(Number(match.home_score)) &&
         Number.isFinite(Number(match.away_score));
+
+      return finishedStatuses.has(status) && hasScores;
     }
 
     function sortRecent(matches) {
       return matches
-        .filter(m => isFinished(m) && sameCompetition(m))
-        .sort((a, b) =>
-          new Date(b.time).getTime() - new Date(a.time).getTime()
-        );
+        .filter(match =>
+          isFinished(match) && sameCompetition(match)
+        )
+        .sort((a, b) => {
+          const dateA = new Date(a.time || a.date || 0).getTime();
+          const dateB = new Date(b.time || b.date || 0).getTime();
+
+          return dateB - dateA;
+        });
     }
 
     const homeLeague = sortRecent(homeMatches);
@@ -189,11 +325,15 @@ export default async function handler(req, res) {
     const awayForm = awayLeague.slice(0, 10);
 
     const homeVenue = homeLeague
-      .filter(m => normalize(m.home_slug) === normalize(homeTeam.slug))
+      .filter(match =>
+        normalize(match.home_slug) === normalize(homeTeam.slug)
+      )
       .slice(0, 5);
 
     const awayVenue = awayLeague
-      .filter(m => normalize(m.away_slug) === normalize(awayTeam.slug))
+      .filter(match =>
+        normalize(match.away_slug) === normalize(awayTeam.slug)
+      )
       .slice(0, 5);
 
     const selectedH2H = h2hLeague.slice(0, 5);
@@ -214,52 +354,66 @@ export default async function handler(req, res) {
       samples.headToHead === 5;
 
     function detectMarket() {
-      const m = String(market).toLowerCase();
-      const s = String(selection).toLowerCase();
-
-      if (sport === "football" &&
-          (m.includes("both teams to score") || m.includes("btts"))) {
-        if (/\byes\b/.test(s)) return { type: "btts", choice: "yes" };
-        if (/\bno\b/.test(s)) return { type: "btts", choice: "no" };
-      }
+      const marketText = String(market).toLowerCase();
+      const selectionText = String(selection).toLowerCase();
 
       if (
-        m.includes("over/under") ||
-        m.includes("over under") ||
-        m.includes("total")
+        sport === "football" &&
+        (marketText.includes("both teams to score") ||
+         marketText.includes("btts"))
       ) {
-        const choice = /\bover\b/i.test(s)
-          ? "over"
-          : /\bunder\b/i.test(s) ? "under" : null;
-
-        if (!choice) return null;
-
-        let parsedLine = null;
-
-        if (line !== null && line !== undefined &&
-            String(line).trim() !== "") {
-          const n = Number(line);
-          if (Number.isFinite(n) && n > 0) parsedLine = n;
+        if (/\byes\b/.test(selectionText)) {
+          return { type: "btts", choice: "yes" };
         }
 
-        if (parsedLine === null) {
-          const match = s.match(/\b(?:over|under)\s*(\d+(?:\.\d+)?)/i);
-          if (match) parsedLine = Number(match[1]);
+        if (/\bno\b/.test(selectionText)) {
+          return { type: "btts", choice: "no" };
         }
-
-        if (parsedLine === null) {
-          const match = m.match(/(\d+(?:\.\d+)?)/);
-          if (match) parsedLine = Number(match[1]);
-        }
-
-        if (parsedLine === null || !Number.isFinite(parsedLine)) {
-          return null;
-        }
-
-        return { type: "total", choice, line: parsedLine };
       }
 
-      return null;
+      const isTotalMarket =
+        marketText.includes("over/under") ||
+        marketText.includes("over under") ||
+        marketText.includes("total");
+
+      if (!isTotalMarket) return null;
+
+      const choice = /\bover\b/i.test(selectionText)
+        ? "over"
+        : /\bunder\b/i.test(selectionText)
+          ? "under"
+          : null;
+
+      if (!choice) return null;
+
+      let parsedLine = null;
+
+      // Prefer the explicit line supplied by the frontend.
+      if (line !== null && line !== undefined &&
+          String(line).trim() !== "") {
+        const number = Number(line);
+
+        if (Number.isFinite(number) && number > 0) {
+          parsedLine = number;
+        }
+      }
+
+      // Otherwise extract the number immediately after Over/Under.
+      if (parsedLine === null) {
+        const match = selectionText.match(
+          /\b(?:over|under)\s*(\d+(?:\.\d+)?)/i
+        );
+
+        if (match) parsedLine = Number(match[1]);
+      }
+
+      if (parsedLine === null) return null;
+
+      return {
+        type: "total",
+        choice,
+        line: parsedLine
+      };
     }
 
     const marketRule = detectMarket();
@@ -267,16 +421,20 @@ export default async function handler(req, res) {
     function evaluate(match) {
       if (!marketRule) return null;
 
-      const h = Number(match.home_score);
-      const a = Number(match.away_score);
+      const homeScore = Number(match.home_score);
+      const awayScore = Number(match.away_score);
 
-      if (!Number.isFinite(h) || !Number.isFinite(a)) {
+      if (
+        !Number.isFinite(homeScore) ||
+        !Number.isFinite(awayScore)
+      ) {
         return null;
       }
 
       if (marketRule.type === "total") {
-        const total = h + a;
+        const total = homeScore + awayScore;
 
+        // A push is excluded from the success-rate denominator.
         if (total === marketRule.line) return null;
 
         return marketRule.choice === "over"
@@ -285,7 +443,7 @@ export default async function handler(req, res) {
       }
 
       if (marketRule.type === "btts") {
-        const bothScored = h > 0 && a > 0;
+        const bothScored = homeScore > 0 && awayScore > 0;
 
         return marketRule.choice === "yes"
           ? bothScored
@@ -298,12 +456,18 @@ export default async function handler(req, res) {
     function calculateRate(matches) {
       let successes = 0;
       let evaluated = 0;
+      let pushes = 0;
 
       for (const match of matches) {
         const result = evaluate(match);
-        if (result === null) continue;
+
+        if (result === null) {
+          if (marketRule?.type === "total") pushes++;
+          continue;
+        }
 
         evaluated++;
+
         if (result) successes++;
       }
 
@@ -312,6 +476,7 @@ export default async function handler(req, res) {
       return {
         successes,
         evaluated,
+        pushes,
         percentage: successes / evaluated * 100
       };
     }
@@ -326,8 +491,11 @@ export default async function handler(req, res) {
       const awayVenueRate = calculateRate(awayVenue);
 
       const rates = [
-        h2hRate, homeRate, awayRate,
-        homeVenueRate, awayVenueRate
+        h2hRate,
+        homeRate,
+        awayRate,
+        homeVenueRate,
+        awayVenueRate
       ];
 
       if (rates.every(Boolean)) {
@@ -339,8 +507,12 @@ export default async function handler(req, res) {
            awayVenueRate.percentage +
            h2hRate.percentage) / 3;
 
+        // User's requested formula.
+        // H2H is included twice in this formula.
         const probability =
-          (h2hRate.percentage + recentForm + venueSplit) / 3;
+          (h2hRate.percentage +
+           recentForm +
+           venueSplit) / 3;
 
         const decimalOdds = Number(odds);
 
@@ -356,7 +528,8 @@ export default async function handler(req, res) {
         const classification =
           probability >= 90 ? "Very high" :
           probability >= 85 ? "Good" :
-          probability >= 80 ? "Moderate" : "Low";
+          probability >= 80 ? "Moderate" :
+          "Low";
 
         calculation = {
           h2h: h2hRate,
@@ -369,32 +542,47 @@ export default async function handler(req, res) {
           finalProbability: probability,
           impliedProbability,
           edge,
-          classification
+          classification,
+          formula:
+            "(H2H + average recent form + venue split) / 3",
+          note:
+            "H2H is included in both the first and third formula components."
         };
       }
     }
 
-    function showMatch(m) {
+    function showMatch(match) {
       return {
-        date: m.time,
-        competition: m.competition,
-        competition_slug: m.competition_slug,
-        home: m.home,
-        away: m.away,
-        home_score: m.home_score,
-        away_score: m.away_score
+        date: match.time || match.date || null,
+        competition:
+          typeof match.competition === "string"
+            ? match.competition
+            : match.competition?.name || null,
+        competition_slug: match.competition_slug || null,
+        home: match.home || null,
+        away: match.away || null,
+        home_score: match.home_score,
+        away_score: match.away_score,
+        status: match.status || null
       };
     }
 
-    const ready = enoughData && !!marketRule && !!calculation;
+    const ready =
+      enoughData &&
+      Boolean(marketRule) &&
+      Boolean(calculation);
 
     return res.status(200).json({
       success: true,
+
       match: {
+        requestedHome: home,
+        requestedAway: away,
         home: homeTeam,
         away: awayTeam,
         sport
       },
+
       selectedMarket: {
         competition,
         market,
@@ -403,7 +591,9 @@ export default async function handler(req, res) {
         odds: odds ?? null,
         calculationType: marketRule?.type || "unsupported"
       },
+
       sampleSizes: samples,
+
       diagnostics: {
         rawHomeMatches: homeMatches.length,
         rawAwayMatches: awayMatches.length,
@@ -411,15 +601,16 @@ export default async function handler(req, res) {
         homeMatchesInCompetition: homeLeague.length,
         awayMatchesInCompetition: awayLeague.length,
         h2hMatchesInCompetition: h2hLeague.length,
-        requestedCompetitionKey: requestedCompetition,
+        requestedCompetitionKey,
         sampleCompetitionNames: [
           ...new Set([
             ...homeMatches,
             ...awayMatches,
             ...h2hMatches
           ].flatMap(competitionValues))
-        ].slice(0, 15)
+        ].slice(0, 30)
       },
+
       matches: {
         homeRecentForm: homeForm.map(showMatch),
         awayRecentForm: awayForm.map(showMatch),
@@ -427,8 +618,10 @@ export default async function handler(req, res) {
         awayLastFiveAway: awayVenue.map(showMatch),
         headToHead: selectedH2H.map(showMatch)
       },
+
       readyForMarketCalculation: ready,
       calculation,
+
       message: ready
         ? "Calculation completed using the selected competition only."
         : !marketRule
