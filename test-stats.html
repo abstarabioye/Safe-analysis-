@@ -1,28 +1,40 @@
 <!DOCTYPE html>
 <html>
-<body style="background:#111;color:white;font-family:Arial;padding:15px">
-<h2>H2H Data Test</h2>
-<button onclick="test()" style="padding:15px">Test H2H</button>
+<body style="background:#111;color:white;font-family:Arial;padding:20px">
+<h2>Safe Analysis Backend Test</h2>
+<button onclick="test()" style="padding:15px">Test Backend</button>
 <pre id="result" style="white-space:pre-wrap"></pre>
 
 <script>
 async function test() {
  const r = document.getElementById("result");
- r.textContent = "Loading...";
+ r.textContent = "Testing...";
+
  try {
   const response = await fetch("/api/sportscore/stats", {
-   method:"POST",
-   headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({
-    home:"Arsenal",
-    away:"Chelsea",
-    sport:"football"
+   method: "POST",
+   headers: {"Content-Type":"application/json"},
+   body: JSON.stringify({
+    home: "Arsenal",
+    away: "Chelsea",
+    sport: "football"
    })
   });
-  const data = await response.json();
-  r.textContent = JSON.stringify(data.headToHead, null, 2);
+
+  const d = await response.json();
+
+  r.textContent = JSON.stringify({
+   success: d.success,
+   homeTeam: d.homeTeam,
+   awayTeam: d.awayTeam,
+   competitions: d.competitions,
+   availableFinishedMatches: d.availableFinishedMatches,
+   message: d.message,
+   error: d.error
+  }, null, 2);
+
  } catch(e) {
-  r.textContent = e.message;
+  r.textContent = "Error: " + e.message;
  }
 }
 </script>
