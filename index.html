@@ -90,8 +90,14 @@ clearTimeout(timer);
 currentSelections=[];
 document.getElementById('analyseBtn').disabled=true;
 document.getElementById('results').innerHTML='';
+document.getElementById('total').textContent='—';
+document.getElementById('available').textContent='—';
+document.getElementById('unavailable').textContent='—';
 const code=codeInput.value.trim();
-if(!code)return;
+if(!code){
+document.getElementById('status').textContent='Waiting for a booking code.';
+return;
+}
 document.getElementById('status').textContent='Checking availability...';
 timer=setTimeout(async()=>{
 try{
@@ -108,46 +114,66 @@ document.getElementById('status').textContent=e.message;
 },350);
 });
 
-function getValue(obj,keys){
-for(const key of keys){
-if(obj[key]!==undefined&&obj[key]!==null&&obj[key]!=='')return obj[key];
-}
-return '';
-}
-
-function selectionCard(item,index){
-const home=getValue(item,['homeTeamName','homeName']);
-const away=getValue(item,['awayTeamName','awayName']);
-const market=getValue(item,['marketName','marketDesc','market']);
-const pick=getValue(item,['outcomeName','optionName','betName','desc','name']);
-const odds=getValue(item,['odds','odd','price']);
-const match=home&&away?home+' vs '+away:getValue(item,['eventName','matchName','eventDesc']);
-const details=[
-match?'<div class="name">'+escapeHTML(String(match))+'</div>':'',
-market?'<p>Market: '+escapeHTML(String(market))+'</p>':'',
-pick?'<p>Selection: '+escapeHTML(String(pick))+'</p>':'',
-odds?'<p>Odds: <b class="gold">'+escapeHTML(String(odds))+'</b></p>':'',
-'<p class="small">Probability: Not calculated — verified statistics not connected.</p>',
-'<p class="small">Edge: Not calculated</p>',
-'<p class="small">Squad: Not verified</p>',
-'<p class="small">Motivation: Not verified</p>',
-'<p class="small">Watch: Match review not available yet.</p>'
-].join('');
-return '<div class="selection">'+(details||'Selection '+(index+1))+
-'<button class="btn" onclick="addToChart('+index+')">Add to Chart</button></div>';
+function escapeHTML(value){
+return String(value??'').replace(/[&<>"']/g,c=>({
+'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+}[c]));
 }
 
-function escapeHTML(s){
-return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function selectionCard(item,index,source='current'){
+const home=item.homeTeamName||item.homeName||'';
+const away=item.awayTeamName||item.awayName||'';
+const match=home&&away?home+' vs '+away:
+(item.eventName||item.matchName||item.eventDesc||'Match details unavailable');
+
+const tournament=item.sport?.category?.tournament?.name||'';
+const sport=item.sport?.name||'';
+const markets=Array.isArray(item.markets)?item.markets:[];
+
+let marketHTML='';
+markets.forEach(market=>{
+const outcomes=Array.isArray(market.outcomes)?market.outcomes:[];
+outcomes.forEach(outcome=>{
+marketHTML+=`
+<div class="panel">
+<p>Market: ${escapeHTML(market.desc||'Not available')}</p>
+<p>Selection: <b>${escapeHTML(outcome.desc||'Not available')}</b></p>
+<p>Odds: <b class="gold">${escapeHTML(outcome.odds||'Not available')}</b></p>
+</div>`;
+});
+});
+
+if(!marketHTML){
+marketHTML='<p class="small">Market details unavailable.</p>';
+}
+
+const button=source==='chart'?'':`
+<button class="btn" onclick="addToChart(${index},'${source}')">Add to Chart</button>`;
+
+return `
+<div class="selection">
+<div class="name">${escapeHTML(match)}</div>
+<p class="small">${escapeHTML(sport)} ${tournament?'• '+escapeHTML(tournament):''}</p>
+${marketHTML}
+<p class="small">Probability: Not calculated — verified statistics not connected.</p>
+<p class="small">Edge: Not calculated</p>
+<p class="small">Squad: Not verified</p>
+<p class="small">Motivation: Not verified</p>
+<p class="small">Watch: Match review not available yet.</p>
+${button}
+</div>`;
 }
 
 document.getElementById('analyseBtn').onclick=()=>{
-document.getElementById('results').innerHTML=currentSelections.map(selectionCard).join('');
+document.getElementById('results').innerHTML=
+currentSelections.map((item,i)=>selectionCard(item,i,'current')).join('');
 };
 
-function addToChart(index){
+function addToChart(index,source){
+let selections=source==='merged'?mergedSelections:currentSelections;
 let saved=JSON.parse(localStorage.getItem('safeChart')||'[]');
-saved.push(currentSelections[index]);
+if(!selections[index])return;
+saved.push(selections[index]);
 localStorage.setItem('safeChart',JSON.stringify(saved));
 alert('Selection added to Chart');
 }
@@ -155,13 +181,15 @@ alert('Selection added to Chart');
 function renderChart(){
 let saved=JSON.parse(localStorage.getItem('safeChart')||'[]');
 document.getElementById('chartItems').innerHTML=saved.length?
-saved.map((item,i)=>selectionCard(item,i)).join(''):'<p class="small">No selections added yet.</p>';
+saved.map((item,i)=>selectionCard(item,i,'chart')).join(''):
+'<p class="small">No selections added yet.</p>';
 }
 
 document.getElementById('mergeBtn').onclick=async()=>{
 const codes=document.getElementById('codes').value.split(/\s+/).filter(Boolean);
 const status=document.getElementById('mergeStatus');
 mergedSelections=[];
+document.getElementById('mergeResults').innerHTML='';
 if(!codes.length){status.textContent='Enter booking codes.';return;}
 status.textContent='Retrieving selections...';
 try{
@@ -169,9 +197,13 @@ for(const code of codes){
 const data=await retrieve(code);
 mergedSelections.push(...(data.selections||[]));
 }
-status.textContent='Retrieved '+mergedSelections.length+' available selections from '+codes.length+' code(s).';
-document.getElementById('mergeResults').innerHTML=mergedSelections.map((item,i)=>selectionCard(item,i)).join('');
-}catch(e){status.textContent=e.message;}
+status.textContent='Retrieved '+mergedSelections.length+
+' available selections from '+codes.length+' code(s).';
+document.getElementById('mergeResults').innerHTML=
+mergedSelections.map((item,i)=>selectionCard(item,i,'merged')).join('');
+}catch(e){
+status.textContent=e.message;
+}
 };
 </script>
 </body>
